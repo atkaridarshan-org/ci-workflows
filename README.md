@@ -9,7 +9,7 @@ Owned by `platform-team`.
 | Workflow | Called on | Permissions it needs | What it does |
 |---|---|---|---|
 | `container-build.yml` | pull requests | `contents: read` | Builds the image for `linux/amd64` without pushing it and prints a Trivy report of fixable HIGH and CRITICAL vulnerabilities. Catches a broken Dockerfile before merge. |
-| `container-release.yml` | pushes to `main` and `v*` tags | `contents: read`, `packages: write`, `id-token: write`, `security-events: write` | Builds `linux/amd64` and `linux/arm64`, pushes `ghcr.io/<org>/<image>:main-<short sha>` (from `main`) or `:<X.Y.Z>` (from a tag), uploads a Trivy SARIF report to the repo's Security tab, generates an SPDX SBOM with Syft, signs the image with cosign (keyless) and attaches the SBOM as a signed attestation. |
+| `container-release.yml` | pushes to `main` and `v*` tags | `contents: read`, `id-token: write`, `security-events: write` | Builds `linux/amd64` and `linux/arm64`, pushes `<image>:main-<short sha>` to Amazon ECR (from `main`) or `:<X.Y.Z>` (from a tag), uploads a Trivy SARIF report to the repo's Security tab, generates an SPDX SBOM with Syft, signs the image with cosign (keyless) and attaches the SBOM as a signed attestation. |
 | `lint.yml` | this repo only | `contents: read` | Runs actionlint on every workflow here. |
 
 ## How to use it
@@ -30,29 +30,28 @@ permissions: {}
 jobs:
   image-check:
     if: github.event_name == 'pull_request'
-    uses: atkaridarshan-org/ci-workflows/.github/workflows/container-build.yml@v1
+    uses: atkaridarshan-org/ci-workflows/.github/workflows/container-build.yml@v2
     permissions:
       contents: read
 
   publish:
     if: github.event_name == 'push'
-    uses: atkaridarshan-org/ci-workflows/.github/workflows/container-release.yml@v1
+    uses: atkaridarshan-org/ci-workflows/.github/workflows/container-release.yml@v2
     permissions:
       contents: read
-      packages: write
       id-token: write
       security-events: write
     with:
       image: my-service
 ```
 
-Every merge to `main` then publishes `ghcr.io/atkaridarshan-org/my-service:main-<short sha>`, and a semver tag (`git tag v1.2.3 && git push origin v1.2.3`) publishes `ghcr.io/atkaridarshan-org/my-service:1.2.3`. Both are signed. Dev follows the `main-*` images; staging and prod only ever run `X.Y.Z` releases.
+Every merge to `main` then publishes `my-service:main-<short sha>`, and a semver tag (`git tag v1.2.3 && git push origin v1.2.3`) publishes `my-service:1.2.3`. Both are signed. Dev follows the `main-*` images; staging and prod only ever run `X.Y.Z` releases.
 
 ### Inputs
 
 | Input | Workflows | Default | Meaning |
 |---|---|---|---|
-| `image` | release | required | Image name; pushed as `ghcr.io/<org>/<image>` |
+| `image` | release | required | Image name; pushed as `<account>.dkr.ecr.<region>.amazonaws.com/<platform>/<image>` |
 | `context` | both | `.` | Docker build context |
 | `platforms` | release | `linux/amd64,linux/arm64` | Target platforms |
 | `build-args` | both | empty | Extra build args, one `KEY=VALUE` per line |
@@ -61,6 +60,12 @@ Every merge to `main` then publishes `ghcr.io/atkaridarshan-org/my-service:main-
 
 Both workflows always pass the build arg `APP_VERSION`: the release version (`1.2.3`) on a tag, `main-<short sha>` on `main`, `0.0.0-pr.<number>` on a PR. A Dockerfile that declares `ARG APP_VERSION` can bake it into the app, so the running service can report exactly which release it is. Nobody edits version strings by hand.
 
+### Before a service's first publish
+
+Add the image to `images` in `infra-live/registry/main.tf` and apply that stack. It creates the ECR repository and the role that lets the repo push to it.
+
+`container-release.yml` reads `AWS_ACCOUNT_ID`, `AWS_REGION` and `PLATFORM_NAME` (the `name` setting in `infra-live`) from the org's Actions variables. They are identifiers, not secrets: access comes from the IAM role, which trusts only the service repo's `main` branch and `v*` tags.
+
 ### Outputs of the release workflow
 
 `image`, `version` and `digest`, for a later job in the caller (for example, to open a promotion PR).
@@ -68,6 +73,7 @@ Both workflows always pass the build arg `APP_VERSION`: the release version (`1.
 ## Why it is built this way
 
 - Reusable workflows, not copy-pasted YAML: one fix or upgrade here reaches every service. See [ADR 0001](docs/adr/0001-reusable-workflows-for-the-supply-chain.md).
+- ECR, with a short-lived AWS login: see [ADR 0002](docs/adr/0002-images-in-ecr.md).
 - Least privilege: the PR workflow cannot push or sign anything, and the caller grants the publish permissions to the publish job only. The org default for `GITHUB_TOKEN` is read-only.
 - Every third-party action is pinned to a full commit SHA with the version in a comment, because a tag can be moved to malicious code and a SHA cannot. Dependabot proposes updates weekly.
 - Images are pushed and signed by digest, so what is scanned, described and signed is exactly what was pushed.
@@ -77,20 +83,23 @@ Both workflows always pass the build arg `APP_VERSION`: the release version (`1.
 Because signing happens inside this repo's workflow, the certificate identity is this workflow, not the service repo:
 
 ```bash
-cosign verify ghcr.io/atkaridarshan-org/my-service:1.2.3 \
+cosign verify $REGISTRY/$PLATFORM_NAME/my-service:1.2.3 \
   --certificate-oidc-issuer https://token.actions.githubusercontent.com \
-  --certificate-identity-regexp '^https://github\.com/atkaridarshan-org/ci-workflows/\.github/workflows/container-release\.yml@refs/tags/v1(\.[0-9]+){0,2}$'
+  --certificate-identity-regexp '^https://github\.com/atkaridarshan-org/ci-workflows/\.github/workflows/container-release\.yml@refs/tags/v2(\.[0-9]+){0,2}$'
 
-cosign verify-attestation --type spdxjson ghcr.io/atkaridarshan-org/my-service:1.2.3 \
+cosign verify-attestation --type spdxjson $REGISTRY/$PLATFORM_NAME/my-service:1.2.3 \
   --certificate-oidc-issuer https://token.actions.githubusercontent.com \
-  --certificate-identity-regexp '^https://github\.com/atkaridarshan-org/ci-workflows/\.github/workflows/container-release\.yml@refs/tags/v1(\.[0-9]+){0,2}$'
+  --certificate-identity-regexp '^https://github\.com/atkaridarshan-org/ci-workflows/\.github/workflows/container-release\.yml@refs/tags/v2(\.[0-9]+){0,2}$'
 ```
 
 The cluster enforces the same rule with Kyverno, in `platform-gitops`.
 
 ## Versioning
 
-Releases are tagged `v1.0.0`, `v1.1.0`, and so on, and the moving major tag `v1` always points at the latest `v1.x.y`. Callers use `@v1` and get fixes automatically; a breaking change to inputs or permissions means a new major (`v2`) that callers opt into.
+Releases are tagged `v1.0.0`, `v1.1.0`, and so on, and the moving major tag (`v2`) always points at the latest release of that major. Callers use `@v2` and get fixes automatically; a breaking change to inputs or permissions means a new major that callers opt into.
+
+- `v2`: images go to Amazon ECR; callers no longer grant `packages: write`.
+- `v1`: images went to GHCR.
 
 To release: merge to `main`, then
 

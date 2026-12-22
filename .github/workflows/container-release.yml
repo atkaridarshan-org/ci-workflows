@@ -1,8 +1,9 @@
 name: Container release
 
-# Publish pipeline: build multi-arch, push to GHCR, scan, SBOM, sign and attest.
-#   push to main -> ghcr.io/<org>/<image>:main-<short sha>   (followed by the dev environment)
-#   tag vX.Y.Z   -> ghcr.io/<org>/<image>:X.Y.Z              (promoted to staging and prod)
+# Publish pipeline: build multi-arch, push to ECR, scan, SBOM, sign and attest.
+#   push to main -> <registry>/<platform>/<image>:main-<short sha>   (followed by the dev environment)
+#   tag vX.Y.Z   -> <registry>/<platform>/<image>:X.Y.Z              (promoted to staging and prod)
+# Registry, region and role come from the org variables AWS_ACCOUNT_ID, AWS_REGION and PLATFORM_NAME.
 # The cosign certificate names this workflow (not the caller), which lets cluster policy
 # require that every image was built by the platform pipeline. See docs/adr/0001.
 
@@ -10,7 +11,7 @@ on:
   workflow_call:
     inputs:
       image:
-        description: Image name, pushed as ghcr.io/<org>/<image>
+        description: Image name; must have an ECR repository and push role in infra-live
         type: string
         required: true
       context:
@@ -37,8 +38,7 @@ on:
 
 permissions:
   contents: read
-  packages: write # push to GHCR
-  id-token: write # OIDC token for cosign keyless signing
+  id-token: write # OIDC token for the AWS login and cosign keyless signing
   security-events: write # upload Trivy SARIF to the Security tab
 
 jobs:
@@ -53,16 +53,22 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
 
       - id: ref
-        run: echo "image=ghcr.io/${GITHUB_REPOSITORY_OWNER,,}/${{ inputs.image }}" >> "$GITHUB_OUTPUT"
+        env:
+          IMAGE: ${{ vars.AWS_ACCOUNT_ID }}.dkr.ecr.${{ vars.AWS_REGION }}.amazonaws.com/${{ vars.PLATFORM_NAME }}/${{ inputs.image }}
+        run: echo "image=$IMAGE" >> "$GITHUB_OUTPUT"
 
       - uses: docker/setup-qemu-action@99012661954931238ded8c8b007157a8430204e1 # v4.4.0
       - uses: docker/setup-buildx-action@f87e5991a6d7451dcb8d9637bfbc97413f497069 # v4.4.1
 
+      - name: Log in to AWS (OIDC, no stored keys)
+        uses: aws-actions/configure-aws-credentials@789683517d297d8e6dae7a179e3ab5483a61a739 # v6.3.3
+        with:
+          aws-region: ${{ vars.AWS_REGION }}
+          role-to-assume: arn:aws:iam::${{ vars.AWS_ACCOUNT_ID }}:role/${{ vars.PLATFORM_NAME }}-push-${{ inputs.image }}
+
       - uses: docker/login-action@8aa5831fb8d48d8f76594c7ddde61ae58019f550 # v4.8.0
         with:
-          registry: ghcr.io
-          username: ${{ github.actor }}
-          password: ${{ secrets.GITHUB_TOKEN }}
+          registry: ${{ vars.AWS_ACCOUNT_ID }}.dkr.ecr.${{ vars.AWS_REGION }}.amazonaws.com
 
       - name: Image tags and labels
         id: meta
