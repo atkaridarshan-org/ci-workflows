@@ -75,6 +75,8 @@ jobs:
         uses: docker/metadata-action@dc802804100637a589fabce1cb79ff13a1411302 # v6.2.0
         with:
           images: ${{ steps.ref.outputs.image }}
+          # Tags are immutable, so a moving `latest` would make every second release fail
+          flavor: latest=false
           tags: |
             type=semver,pattern={{version}}
             type=sha,prefix=main-,format=short,enable=${{ github.ref == 'refs/heads/main' }}
