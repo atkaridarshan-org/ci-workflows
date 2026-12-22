@@ -56,6 +56,16 @@ jobs:
 
 Every merge to `main` then publishes `my-service:main-<short sha>`, and a semver tag (`git tag v1.2.3 && git push origin v1.2.3`) publishes `my-service:1.2.3` and then creates the GitHub Release. Both images are signed. The notes list the titles of the merged pull requests, so write titles that a reader of the release understands, and edit the release afterwards if something needs explaining. Dev follows the `main-*` images; staging and prod only ever run `X.Y.Z` releases.
 
+### What a run looks like
+
+The [run that released `bookstore-backend` 1.2.0](https://github.com/atkaridarshan-org/bookstore-backend/actions/runs/51028448094) took under three minutes. `install` is the service's own check, `publish` is `container-release.yml`, and `image-check` is skipped because it is for pull requests.
+
+![Run of the v1.2.0 tag of bookstore-backend: status success, install and then publish / release, and image-check skipped](docs/images/release-run.jpg)
+
+The `publish` job builds and pushes the image, scans it, generates the SBOM, signs the image and attaches the SBOM. The run is older than `github-release.yml`; runs of newer tags also have a `release` job after `publish`.
+
+![Steps of the publish job, all successful: login to AWS without stored keys, build and push, Trivy scan, upload to the Security tab, SBOM, signature and SBOM attestation](docs/images/publish-job.jpg)
+
 ### Inputs
 
 | Input | Workflows | Default | Meaning |
