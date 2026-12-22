@@ -10,6 +10,8 @@ Owned by `platform-team`.
 |---|---|---|---|
 | `container-build.yml` | pull requests | `contents: read` | Builds the image for `linux/amd64` without pushing it and prints a Trivy report of fixable HIGH and CRITICAL vulnerabilities. Catches a broken Dockerfile before merge. |
 | `container-release.yml` | pushes to `main` and `v*` tags | `contents: read`, `id-token: write`, `security-events: write` | Builds `linux/amd64` and `linux/arm64`, pushes `<image>:main-<short sha>` to Amazon ECR (from `main`) or `:<X.Y.Z>` (from a tag), uploads a Trivy SARIF report to the repo's Security tab, generates an SPDX SBOM with Syft, signs the image with cosign (keyless) and attaches the SBOM as a signed attestation. |
+| `github-release.yml` | `v*` tags | `contents: write` | Creates the GitHub Release for the tag, with notes made from the pull requests merged since the last one. A tag like `v1.2.0-rc.1` becomes a pre-release. |
+| `release.yml` | this repo only | `contents: write` | Creates the release of this repo when a version is tagged. |
 | `lint.yml` | this repo only | `contents: read` | Runs actionlint on every workflow here. |
 
 ## How to use it
@@ -43,9 +45,16 @@ jobs:
       security-events: write
     with:
       image: my-service
+
+  release:
+    if: startsWith(github.ref, 'refs/tags/v')
+    needs: publish
+    uses: atkaridarshan-org/ci-workflows/.github/workflows/github-release.yml@v2
+    permissions:
+      contents: write
 ```
 
-Every merge to `main` then publishes `my-service:main-<short sha>`, and a semver tag (`git tag v1.2.3 && git push origin v1.2.3`) publishes `my-service:1.2.3`. Both are signed. Dev follows the `main-*` images; staging and prod only ever run `X.Y.Z` releases.
+Every merge to `main` then publishes `my-service:main-<short sha>`, and a semver tag (`git tag v1.2.3 && git push origin v1.2.3`) publishes `my-service:1.2.3` and then creates the GitHub Release. Both images are signed. The notes list the titles of the merged pull requests, so write titles that a reader of the release understands, and edit the release afterwards if something needs explaining. Dev follows the `main-*` images; staging and prod only ever run `X.Y.Z` releases.
 
 ### Inputs
 
@@ -101,10 +110,10 @@ Releases are tagged `v2.0.0`, `v2.0.1`, and so on, with notes under [Releases](h
 - `v2`: images go to Amazon ECR; callers no longer grant `packages: write`.
 - `v1`: images went to GHCR.
 
-To release: merge to `main`, then tag the new version and move the major tag to it, for example:
+To release: merge to `main`, then tag the new version, which also creates its release, and move the major tag to it, for example:
 
 ```bash
-git tag v2.0.2 && git push origin v2.0.2
+git tag v2.1.1 && git push origin v2.1.1
 git tag -f v2 && git push -f origin v2
 ```
 

@@ -1,0 +1,31 @@
+name: GitHub release
+
+# Creates the GitHub Release for the version tag that started the run, with notes made from the merged pull requests.
+# Call it after container-release.yml, so a release only exists when its image does.
+# Separate from container-release.yml because it needs write access to the repo, which building an image does not.
+
+on:
+  workflow_call:
+
+permissions: {}
+
+jobs:
+  release:
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    steps:
+      - name: Create the release
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+          TAG: ${{ github.ref_name }}
+        run: |
+          if gh release view "$TAG" >/dev/null 2>&1; then
+            echo "$TAG already has a release"
+            exit 0
+          fi
+          flags=()
+          # v1.2.0-rc.1 and the like
+          if [[ "$TAG" == *-* ]]; then flags+=(--prerelease); fi
+          gh release create "$TAG" --verify-tag --generate-notes "${flags[@]}" >> "$GITHUB_STEP_SUMMARY"
