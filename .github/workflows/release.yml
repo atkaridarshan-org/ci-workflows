@@ -1,0 +1,14 @@
+name: Release
+
+on:
+  push:
+    # not the moving major tags, such as v2
+    tags: ["v*.*.*"]
+
+permissions: {}
+
+jobs:
+  release:
+    uses: ./.github/workflows/github-release.yml
+    permissions:
+      contents: write
