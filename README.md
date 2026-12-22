@@ -62,7 +62,7 @@ Both workflows always pass the build arg `APP_VERSION`: the release version (`1.
 
 ### Before a service's first publish
 
-Add the image to `images` in `infra-live/registry/main.tf` and apply that stack. It creates the ECR repository and the role that lets the repo push to it.
+Add `registry/images/<image>.yaml` in `infra-live` and apply the `registry` stack. It creates the ECR repository and the role that lets the repo push to it.
 
 `container-release.yml` reads `AWS_ACCOUNT_ID`, `AWS_REGION` and `PLATFORM_NAME` (the `name` setting in `infra-live`) from the org's Actions variables. They are identifiers, not secrets: access comes from the IAM role, which trusts only the service repo's `main` branch and `v*` tags.
 
@@ -96,17 +96,19 @@ The cluster enforces the same rule with Kyverno, in `platform-gitops`.
 
 ## Versioning
 
-Releases are tagged `v1.0.0`, `v1.1.0`, and so on, and the moving major tag (`v2`) always points at the latest release of that major. Callers use `@v2` and get fixes automatically; a breaking change to inputs or permissions means a new major that callers opt into.
+Releases are tagged `v2.0.0`, `v2.0.1`, and so on, with notes under [Releases](https://github.com/atkaridarshan-org/ci-workflows/releases), and the moving major tag (`v2`) always points at the latest release of that major. Callers use `@v2` and get fixes automatically; a breaking change to inputs or permissions means a new major that callers opt into.
 
 - `v2`: images go to Amazon ECR; callers no longer grant `packages: write`.
 - `v1`: images went to GHCR.
 
-To release: merge to `main`, then
+To release: merge to `main`, then tag the new version and move the major tag to it, for example:
 
 ```bash
-git tag v1.0.0 && git push origin v1.0.0
-git tag -f v1 && git push -f origin v1
+git tag v2.0.2 && git push origin v2.0.2
+git tag -f v2 && git push -f origin v2
 ```
+
+To undo a bad release, move the major tag back to the last good version: `git tag -f v2 v2.0.1 && git push -f origin v2`. The next run in every service uses it.
 
 ## Changing this repo
 
