@@ -1,6 +1,8 @@
 name: Container release
 
-# Release pipeline for a `v*` tag: build multi-arch, push to GHCR, scan, SBOM, sign and attest.
+# Publish pipeline: build multi-arch, push to GHCR, scan, SBOM, sign and attest.
+#   push to main -> ghcr.io/<org>/<image>:main-<short sha>   (followed by the dev environment)
+#   tag vX.Y.Z   -> ghcr.io/<org>/<image>:X.Y.Z              (promoted to staging and prod)
 # The cosign certificate names this workflow (not the caller), which lets cluster policy
 # require that every image was built by the platform pipeline. See docs/adr/0001.
 
@@ -27,7 +29,7 @@ on:
         description: Pushed image reference without tag
         value: ${{ jobs.release.outputs.image }}
       version:
-        description: Image tag, the git tag without the leading v
+        description: Image tag (X.Y.Z for a release, main-<short sha> for main)
         value: ${{ jobs.release.outputs.version }}
       digest:
         description: Image digest (sha256:...)
@@ -41,7 +43,7 @@ permissions:
 
 jobs:
   release:
-    if: startsWith(github.ref, 'refs/tags/v')
+    if: startsWith(github.ref, 'refs/tags/v') || github.ref == 'refs/heads/main'
     runs-on: ubuntu-latest
     outputs:
       image: ${{ steps.ref.outputs.image }}
@@ -67,7 +69,9 @@ jobs:
         uses: docker/metadata-action@dc802804100637a589fabce1cb79ff13a1411302 # v6.2.0
         with:
           images: ${{ steps.ref.outputs.image }}
-          tags: type=semver,pattern={{version}}
+          tags: |
+            type=semver,pattern={{version}}
+            type=sha,prefix=main-,format=short,enable=${{ github.ref == 'refs/heads/main' }}
 
       - name: Build and push
         id: build

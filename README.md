@@ -9,7 +9,7 @@ Owned by `platform-team`.
 | Workflow | Called on | Permissions it needs | What it does |
 |---|---|---|---|
 | `container-build.yml` | pull requests | `contents: read` | Builds the image for `linux/amd64` without pushing it and prints a Trivy report of fixable HIGH and CRITICAL vulnerabilities. Catches a broken Dockerfile before merge. |
-| `container-release.yml` | `v*` tags | `contents: read`, `packages: write`, `id-token: write`, `security-events: write` | Builds `linux/amd64` and `linux/arm64`, pushes `ghcr.io/<org>/<image>:<version>`, uploads a Trivy SARIF report to the repo's Security tab, generates an SPDX SBOM with Syft, signs the image with cosign (keyless) and attaches the SBOM as a signed attestation. |
+| `container-release.yml` | pushes to `main` and `v*` tags | `contents: read`, `packages: write`, `id-token: write`, `security-events: write` | Builds `linux/amd64` and `linux/arm64`, pushes `ghcr.io/<org>/<image>:main-<short sha>` (from `main`) or `:<X.Y.Z>` (from a tag), uploads a Trivy SARIF report to the repo's Security tab, generates an SPDX SBOM with Syft, signs the image with cosign (keyless) and attaches the SBOM as a signed attestation. |
 | `lint.yml` | this repo only | `contents: read` | Runs actionlint on every workflow here. |
 
 ## How to use it
@@ -22,6 +22,7 @@ name: CI
 on:
   pull_request:
   push:
+    branches: [main]
     tags: ["v*"]
 
 permissions: {}
@@ -33,8 +34,8 @@ jobs:
     permissions:
       contents: read
 
-  release:
-    if: startsWith(github.ref, 'refs/tags/v')
+  publish:
+    if: github.event_name == 'push'
     uses: atkaridarshan-org/ci-workflows/.github/workflows/container-release.yml@v1
     permissions:
       contents: read
@@ -45,7 +46,7 @@ jobs:
       image: my-service
 ```
 
-Then release with a semver tag: `git tag v1.2.3 && git push origin v1.2.3` produces `ghcr.io/atkaridarshan-org/my-service:1.2.3`.
+Every merge to `main` then publishes `ghcr.io/atkaridarshan-org/my-service:main-<short sha>`, and a semver tag (`git tag v1.2.3 && git push origin v1.2.3`) publishes `ghcr.io/atkaridarshan-org/my-service:1.2.3`. Both are signed. Dev follows the `main-*` images; staging and prod only ever run `X.Y.Z` releases.
 
 ### Inputs
 
@@ -58,7 +59,7 @@ Then release with a semver tag: `git tag v1.2.3 && git push origin v1.2.3` produ
 
 ### The `APP_VERSION` contract
 
-Both workflows always pass the build arg `APP_VERSION`: the release version (`1.2.3`) on a tag, `0.0.0-pr.<number>` on a PR. A Dockerfile that declares `ARG APP_VERSION` can bake it into the app, so the running service can report exactly which release it is. Nobody edits version strings by hand.
+Both workflows always pass the build arg `APP_VERSION`: the release version (`1.2.3`) on a tag, `main-<short sha>` on `main`, `0.0.0-pr.<number>` on a PR. A Dockerfile that declares `ARG APP_VERSION` can bake it into the app, so the running service can report exactly which release it is. Nobody edits version strings by hand.
 
 ### Outputs of the release workflow
 
@@ -67,7 +68,7 @@ Both workflows always pass the build arg `APP_VERSION`: the release version (`1.
 ## Why it is built this way
 
 - Reusable workflows, not copy-pasted YAML: one fix or upgrade here reaches every service. See [ADR 0001](docs/adr/0001-reusable-workflows-for-the-supply-chain.md).
-- Least privilege: the PR workflow cannot push or sign anything, and the caller grants the release permissions to the release job only. The org default for `GITHUB_TOKEN` is read-only.
+- Least privilege: the PR workflow cannot push or sign anything, and the caller grants the publish permissions to the publish job only. The org default for `GITHUB_TOKEN` is read-only.
 - Every third-party action is pinned to a full commit SHA with the version in a comment, because a tag can be moved to malicious code and a SHA cannot. Dependabot proposes updates weekly.
 - Images are pushed and signed by digest, so what is scanned, described and signed is exactly what was pushed.
 
