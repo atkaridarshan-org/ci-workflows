@@ -1,0 +1,15 @@
+apiVersion: backstage.io/v1alpha1
+kind: Component
+metadata:
+  name: ci-workflows
+  title: CI workflows
+  description: Reusable GitHub Actions workflows that build, scan, describe and sign every image
+  annotations:
+    github.com/project-slug: atkaridarshan-org/ci-workflows
+    backstage.io/techdocs-ref: dir:.
+  tags: [github-actions, security]
+spec:
+  type: ci-workflow
+  lifecycle: production
+  owner: platform-team
+  system: platform
