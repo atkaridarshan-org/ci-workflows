@@ -1,6 +1,6 @@
 name: Container release
 
-# Publish pipeline: build multi-arch, push to ECR, scan, SBOM, sign and attest.
+# Publish pipeline: build multi-arch, push to ECR, scan, SBOM, sign, attest, and tag last.
 #   push to main -> <registry>/<platform>/<image>:main-<short sha>   (followed by the dev environment)
 #   tag vX.Y.Z   -> <registry>/<platform>/<image>:X.Y.Z              (promoted to staging and prod)
 # Registry, region and role come from the org variables AWS_ACCOUNT_ID, AWS_REGION and PLATFORM_NAME.
@@ -87,8 +87,8 @@ jobs:
         with:
           context: ${{ inputs.context }}
           platforms: ${{ inputs.platforms }}
-          push: true
-          tags: ${{ steps.meta.outputs.tags }}
+          # No tag yet: tags are immutable, so a run that failed after tagging could never be repeated
+          outputs: type=image,name=${{ steps.ref.outputs.image }},push-by-digest=true,name-canonical=true,push=true
           labels: ${{ steps.meta.outputs.labels }}
           build-args: |
             APP_VERSION=${{ steps.meta.outputs.version }}
@@ -126,3 +126,11 @@ jobs:
         env:
           REF: ${{ steps.ref.outputs.image }}@${{ steps.build.outputs.digest }}
         run: cosign attest --yes --predicate sbom.spdx.json --type spdxjson "$REF"
+
+      # Last, so a tag always means a scanned and signed image
+      - name: Tag image
+        env:
+          IMAGE: ${{ steps.ref.outputs.image }}
+          VERSION: ${{ steps.meta.outputs.version }}
+          DIGEST: ${{ steps.build.outputs.digest }}
+        run: docker buildx imagetools create --tag "$IMAGE:$VERSION" "$IMAGE@$DIGEST"
