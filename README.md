@@ -62,7 +62,7 @@ The [run that released `bookstore-backend` 1.2.0](https://github.com/atkaridarsh
 
 ![Run of the v1.2.0 tag of bookstore-backend: status success, install and then publish / release, and image-check skipped](docs/images/release-run.jpg)
 
-The `publish` job builds and pushes the image, scans it, generates the SBOM, signs the image and attaches the SBOM. The run is older than `github-release.yml`; runs of newer tags also have a `release` job after `publish`.
+The `publish` job builds and pushes the image, scans it, generates the SBOM, signs the image, attaches the SBOM and adds the version tag. The run is older than `github-release.yml`; runs of newer tags also have a `release` job after `publish`.
 
 ![Steps of the publish job, all successful: login to AWS without stored keys, build and push, Trivy scan, upload to the Security tab, SBOM, signature and SBOM attestation](docs/images/publish-job.jpg)
 
@@ -96,6 +96,7 @@ Add `registry/images/<image>.yaml` in `infra-live` and apply the `registry` stac
 - Least privilege: the PR workflow cannot push or sign anything, and the caller grants the publish permissions to the publish job only. The org default for `GITHUB_TOKEN` is read-only.
 - Every third-party action is pinned to a full commit SHA with the version in a comment, because a tag can be moved to malicious code and a SHA cannot. Dependabot proposes updates weekly.
 - Images are pushed and signed by digest, so what is scanned, described and signed is exactly what was pushed.
+- The version tag is added last. A tag therefore always means a finished, signed image, and a run that failed before that can be repeated with **Re-run failed jobs**. The failed run leaves an image without a tag in the registry, which nothing deploys.
 
 ## Verifying an image
 
