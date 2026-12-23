@@ -9,7 +9,7 @@ Owned by `platform-team`.
 | Workflow | Called on | Permissions it needs | What it does |
 |---|---|---|---|
 | `container-build.yml` | pull requests | `contents: read` | Builds the image for `linux/amd64` without pushing it and prints a Trivy report of fixable HIGH and CRITICAL vulnerabilities. Catches a broken Dockerfile before merge. |
-| `container-release.yml` | pushes to `main` and `v*` tags | `contents: read`, `id-token: write`, `security-events: write` | Builds `linux/amd64` and `linux/arm64`, pushes `<image>:main-<short sha>` to Amazon ECR (from `main`) or `:<X.Y.Z>` (from a tag), uploads a Trivy SARIF report to the repo's Security tab, generates an SPDX SBOM with Syft, signs the image with cosign (keyless) and attaches the SBOM as a signed attestation. |
+| `container-release.yml` | pushes to `main` and `v*` tags | `contents: read`, `id-token: write`, `security-events: write` | Builds `linux/amd64` and `linux/arm64`, pushes the image to Amazon ECR, uploads a Trivy SARIF report to the repo's Security tab, generates an SPDX SBOM with Syft, signs the image with cosign (keyless) and attaches the SBOM as a signed attestation. Last, it tags the image `main-<short sha>` (from `main`) or `X.Y.Z` (from a tag). |
 | `github-release.yml` | `v*` tags | `contents: write` | Creates the GitHub Release for the tag, with notes made from the pull requests merged since the last one. A tag like `v1.2.0-rc.1` becomes a pre-release. |
 | `release.yml` | this repo only | `contents: write` | Creates the release of this repo when a version is tagged. |
 | `lint.yml` | this repo only | `contents: read` | Runs actionlint on every workflow here. |
@@ -62,7 +62,7 @@ The [run that released `bookstore-backend` 1.2.0](https://github.com/atkaridarsh
 
 ![Run of the v1.2.0 tag of bookstore-backend: status success, install and then publish / release, and image-check skipped](docs/images/release-run.jpg)
 
-The `publish` job builds and pushes the image, scans it, generates the SBOM, signs the image, attaches the SBOM and adds the version tag. The run is older than `github-release.yml`; runs of newer tags also have a `release` job after `publish`.
+The `publish` job builds and pushes the image, scans it, generates the SBOM, signs the image, attaches the SBOM and adds the version tag. The run is older than `github-release.yml` and the separate tag step: newer runs end `publish` with `Tag image`, and runs of version tags also have a `release` job after it.
 
 ![Steps of the publish job, all successful: login to AWS without stored keys, build and push, Trivy scan, upload to the Security tab, SBOM, signature and SBOM attestation](docs/images/publish-job.jpg)
 
