@@ -114,6 +114,8 @@ jobs:
           image: ${{ steps.ref.outputs.image }}@${{ steps.build.outputs.digest }}
           format: spdx-json
           output-file: sbom.spdx.json
+          # The SBOM is attached to the image. Building a released version again would fail here, as this job may not write to releases.
+          upload-release-assets: false
 
       - uses: sigstore/cosign-installer@881c63bd87e38389154debd8331404ce7ca8a3ab # v4.1.4
 
