@@ -124,7 +124,7 @@ Releases are tagged `v2.0.0`, `v2.0.1`, and so on, with notes under [Releases](h
 To release: merge to `main`, then tag the new version, which also creates its release, and move the major tag to it, for example:
 
 ```bash
-git tag v2.1.1 && git push origin v2.1.1
+git tag v2.1.3 && git push origin v2.1.3
 git tag -f v2 && git push -f origin v2
 ```
 
