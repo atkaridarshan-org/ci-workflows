@@ -8,8 +8,8 @@ Owned by `platform-team`.
 
 | Workflow | Called on | Permissions it needs | What it does |
 |---|---|---|---|
-| `container-build.yml` | pull requests | `contents: read` | Builds the image for `linux/amd64` without pushing it and prints a Trivy report of fixable HIGH and CRITICAL vulnerabilities. Catches a broken Dockerfile before merge. |
-| `container-release.yml` | pushes to `main` and `v*` tags | `contents: read`, `id-token: write`, `security-events: write` | Builds `linux/amd64` and `linux/arm64`, pushes the image to Amazon ECR, uploads a Trivy SARIF report to the repo's Security tab, generates an SPDX SBOM with Syft, signs the image with cosign (keyless) and attaches the SBOM as a signed attestation. Last, it tags the image `main-<short sha>` (from `main`) or `X.Y.Z` (from a tag). |
+| `container-build.yml` | pull requests | `contents: read` | Builds the image for `linux/amd64` without pushing it and prints a Trivy report of fixable HIGH and CRITICAL vulnerabilities. Fails on a broken Dockerfile or a fixable CRITICAL vulnerability, before merge. |
+| `container-release.yml` | pushes to `main` and `v*` tags | `contents: read`, `id-token: write`, `security-events: write` | Builds `linux/amd64` and `linux/arm64`, pushes the image to Amazon ECR, uploads a Trivy SARIF report to the repo's Security tab, stops if there is a fixable CRITICAL vulnerability, generates an SPDX SBOM with Syft, signs the image with cosign (keyless) and attaches the SBOM as a signed attestation. Last, it tags the image `main-<short sha>` (from `main`) or `X.Y.Z` (from a tag). |
 | `github-release.yml` | `v*` tags | `contents: write` | Creates the GitHub Release for the tag, with notes made from the pull requests merged since the last one. A tag like `v1.2.0-rc.1` becomes a pre-release. |
 | `release.yml` | this repo only | `contents: write` | Creates the release of this repo when a version is tagged. |
 | `lint.yml` | this repo only | `contents: read` | Runs actionlint on every workflow here. |
@@ -79,6 +79,23 @@ The `publish` job builds and pushes the image, scans it, generates the SBOM, sig
 
 Both workflows always pass the build arg `APP_VERSION`: the release version (`1.2.3`) on a tag, `main-<short sha>` on `main`, `0.0.0-pr.<number>` on a PR. A Dockerfile that declares `ARG APP_VERSION` can bake it into the app, so the running service can report exactly which release it is. Nobody edits version strings by hand.
 
+### When a vulnerability blocks a build
+
+Both workflows fail if the image has a CRITICAL vulnerability with a fix available. HIGH ones, and those without a fix, are only reported. A new vulnerability can block a build whose code did not change, because the database is updated daily.
+
+Update the package or the base image. If the vulnerability cannot affect the service, or the release cannot wait, add `.trivyignore.yaml` to the root of the service repo:
+
+```yaml
+vulnerabilities:
+  - id: CVE-2026-12345
+    statement: Why this is acceptable.
+    expired_at: 2027-01-31
+```
+
+Give every entry a reason and an end date. After that date the vulnerability blocks builds again. The pull request that adds the entry is the record of who accepted it.
+
+Only the `linux/amd64` image is checked. The `linux/arm64` one is built from the same Dockerfile.
+
 ### Before a service's first publish
 
 Add `registry/images/<image>.yaml` in `infra-live` and apply the `registry` stack. It creates the ECR repository and the role that lets the repo push to it.
@@ -96,7 +113,7 @@ Add `registry/images/<image>.yaml` in `infra-live` and apply the `registry` stac
 - Least privilege: the PR workflow cannot push or sign anything, and the caller grants the publish permissions to the publish job only. The org default for `GITHUB_TOKEN` is read-only.
 - Every third-party action is pinned to a full commit SHA with the version in a comment, because a tag can be moved to malicious code and a SHA cannot. Dependabot proposes updates weekly.
 - Images are pushed and signed by digest, so what is scanned, described and signed is exactly what was pushed.
-- The version tag is added last. A tag therefore always means a finished, signed image, and a run that failed before that can be repeated with **Re-run failed jobs**. The failed run leaves an image without a tag in the registry, which nothing deploys.
+- The version tag is added last. A tag therefore always means a finished, signed image that passed the vulnerability check, and a run that failed before that can be repeated with **Re-run failed jobs**. The failed run leaves an image without a tag in the registry, which nothing deploys.
 
 ## Verifying an image
 
