@@ -1,6 +1,6 @@
 name: Container release
 
-# Publish pipeline: build multi-arch, push to ECR, scan, block critical vulnerabilities, SBOM, sign, attest, and tag last.
+# Publish pipeline: build multi-arch, push to ECR, scan, block critical vulnerabilities, SBOM, sign, attest SBOM and provenance, and tag last.
 #   push to main -> <registry>/<platform>/<image>:main-<short sha>   (followed by the dev environment)
 #   tag vX.Y.Z   -> <registry>/<platform>/<image>:X.Y.Z              (promoted to staging and prod)
 # Registry, region and role come from the org variables AWS_ACCOUNT_ID, AWS_REGION and PLATFORM_NAME.
@@ -141,6 +141,16 @@ jobs:
         env:
           REF: ${{ steps.ref.outputs.image }}@${{ steps.build.outputs.digest }}
         run: cosign attest --yes --predicate sbom.spdx.json --type spdxjson "$REF"
+
+      # BuildKit already recorded the commit, the run and the base images. Signed, that record can be verified like the SBOM, and like the SBOM it is the one of linux/amd64.
+      - name: Attach provenance attestation
+        env:
+          REF: ${{ steps.ref.outputs.image }}@${{ steps.build.outputs.digest }}
+        run: |
+          # With one platform, the record is not nested under the platform's name
+          docker buildx imagetools inspect "$REF" --format '{{ json .Provenance }}' |
+            jq -e '(if has("SLSA") then . else .["linux/amd64"] // first(.[]) end).SLSA' > provenance.json
+          cosign attest --yes --predicate provenance.json --type slsaprovenance1 "$REF"
 
       # Last, so a tag always means a scanned and signed image
       - name: Tag image
