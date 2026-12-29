@@ -1,6 +1,6 @@
 name: Container release
 
-# Publish pipeline: build multi-arch, push to ECR, scan, SBOM, sign, attest, and tag last.
+# Publish pipeline: build multi-arch, push to ECR, scan, block critical vulnerabilities, SBOM, sign, attest, and tag last.
 #   push to main -> <registry>/<platform>/<image>:main-<short sha>   (followed by the dev environment)
 #   tag vX.Y.Z   -> <registry>/<platform>/<image>:X.Y.Z              (promoted to staging and prod)
 # Registry, region and role come from the org variables AWS_ACCOUNT_ID, AWS_REGION and PLATFORM_NAME.
@@ -107,6 +107,19 @@ jobs:
         with:
           sarif_file: trivy-results.sarif
           category: trivy-${{ inputs.image }}
+
+      # After the upload, so the Security tab shows what blocked the release, and before signing, so the cluster refuses the image
+      - name: Block fixable critical vulnerabilities
+        uses: aquasecurity/trivy-action@ed142fd0673e97e23eac54620cfb913e5ce36c25 # v0.36.0
+        with:
+          image-ref: ${{ steps.ref.outputs.image }}@${{ steps.build.outputs.digest }}
+          format: table
+          scanners: vuln
+          severity: CRITICAL
+          ignore-unfixed: true
+          exit-code: "1"
+          # The action fails if the file is named but missing
+          trivyignores: ${{ hashFiles('.trivyignore.yaml') != '' && '.trivyignore.yaml' || '' }}
 
       - name: Generate SBOM (Syft)
         uses: anchore/sbom-action@dfcb83b97731532d72be422cbc51ee64adb6fd56 # v0.24.4

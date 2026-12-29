@@ -1,6 +1,7 @@
 name: Container build (check)
 
 # Pull-request check: builds the image without pushing and prints a vulnerability report.
+# Fails if the image has a critical vulnerability that an update would fix.
 # Needs only read access, so it is safe to run on any PR.
 
 on:
@@ -45,3 +46,16 @@ jobs:
           severity: CRITICAL,HIGH
           ignore-unfixed: true
           exit-code: "0"
+
+      # The same check as in container-release.yml, so a problem shows up before the merge
+      - name: Block fixable critical vulnerabilities
+        uses: aquasecurity/trivy-action@ed142fd0673e97e23eac54620cfb913e5ce36c25 # v0.36.0
+        with:
+          image-ref: ci-check:${{ github.sha }}
+          format: table
+          scanners: vuln
+          severity: CRITICAL
+          ignore-unfixed: true
+          exit-code: "1"
+          # The action fails if the file is named but missing
+          trivyignores: ${{ hashFiles('.trivyignore.yaml') != '' && '.trivyignore.yaml' || '' }}
