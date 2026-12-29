@@ -9,7 +9,7 @@ Owned by `platform-team`.
 | Workflow | Called on | Permissions it needs | What it does |
 |---|---|---|---|
 | `container-build.yml` | pull requests | `contents: read` | Builds the image for `linux/amd64` without pushing it and prints a Trivy report of fixable HIGH and CRITICAL vulnerabilities. Fails on a broken Dockerfile or a fixable CRITICAL vulnerability, before merge. |
-| `container-release.yml` | pushes to `main` and `v*` tags | `contents: read`, `id-token: write`, `security-events: write` | Builds `linux/amd64` and `linux/arm64`, pushes the image to Amazon ECR, uploads a Trivy SARIF report to the repo's Security tab, stops if there is a fixable CRITICAL vulnerability, generates an SPDX SBOM with Syft, signs the image with cosign (keyless) and attaches the SBOM as a signed attestation. Last, it tags the image `main-<short sha>` (from `main`) or `X.Y.Z` (from a tag). |
+| `container-release.yml` | pushes to `main` and `v*` tags | `contents: read`, `id-token: write`, `security-events: write` | Builds `linux/amd64` and `linux/arm64`, pushes the image to Amazon ECR, uploads a Trivy SARIF report to the repo's Security tab, stops if there is a fixable CRITICAL vulnerability, generates an SPDX SBOM with Syft, signs the image with cosign (keyless) and attaches the SBOM and the build provenance as signed attestations. Last, it tags the image `main-<short sha>` (from `main`) or `X.Y.Z` (from a tag). |
 | `github-release.yml` | `v*` tags | `contents: write` | Creates the GitHub Release for the tag, with notes made from the pull requests merged since the last one. A tag like `v1.2.0-rc.1` becomes a pre-release. |
 | `release.yml` | this repo only | `contents: write` | Creates the release of this repo when a version is tagged. |
 | `lint.yml` | this repo only | `contents: read` | Runs actionlint on every workflow here. |
@@ -130,6 +130,20 @@ cosign verify-attestation --type spdxjson $REGISTRY/$PLATFORM_NAME/my-service:1.
 ```
 
 The cluster enforces the same rule with Kyverno, in `platform-gitops`.
+
+The provenance says which commit, run and base images an image was built from. To read it:
+
+```bash
+cosign verify-attestation --type slsaprovenance1 $REGISTRY/$PLATFORM_NAME/my-service:1.2.3 \
+  --certificate-oidc-issuer https://token.actions.githubusercontent.com \
+  --certificate-identity-regexp '^https://github\.com/atkaridarshan-org/ci-workflows/\.github/workflows/container-release\.yml@refs/tags/v2(\.[0-9]+){0,2}$' \
+  | jq '.payload | @base64d | fromjson | .predicate | {
+      commit: .buildDefinition.externalParameters.request.root.request.args["vcs:revision"],
+      run: .runDetails.builder.id,
+      base_images: .buildDefinition.resolvedDependencies }'
+```
+
+It also lists the build args, so never pass a secret as one.
 
 ## Versioning
 
