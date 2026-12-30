@@ -22,6 +22,11 @@ Owned by `platform-team`.
 4. Signs the image with cosign (keyless), and attaches the SBOM and the build provenance as signed attestations.
 5. Tags the image `main-<short sha>` (from `main`) or `X.Y.Z` (from a tag).
 
+<picture>
+  <source media="(prefers-color-scheme: dark)" srcset="docs/images/version-last-dark.svg">
+  <img src="docs/images/version-last-light.svg" alt="Five steps: build and push without a version, scan with Trivy, list the contents with Syft, sign with cosign, and add the version last. A critical vulnerability with a fix stops the run after the scan, so that image never gets a version and nothing deploys it. Kargo finds versions only." width="100%">
+</picture>
+
 ## How to use it
 
 In a service repo, `.github/workflows/ci.yml`:
